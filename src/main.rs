@@ -20,16 +20,22 @@ fn main() -> Result<()> {
         .args(["status", "--json", "listen"])
         .stdout(Stdio::piped())
         .spawn()
-        .inspect_err(|e| error!("Failed to created mullvad-status child process: {e}"))?;
+        .inspect_err(|e| error!("Failed to start mullvad-status child process: {e}"))?;
 
     let mut reader = BufReader::new(child.stdout.take().expect("handle present"));
     let mut line = String::new();
 
     loop {
         line.clear();
-        reader
+        let bytes = reader
             .read_line(&mut line)
             .inspect_err(|e| error!("Failed to read mullvad-status response: {e}"))?;
+        if bytes == 0 {
+            let status = child.wait()?;
+            anyhow::ensure!(status.success(), "Status command failed with {status}");
+            return Ok(());
+        }
+
         match serde_json::from_str::<serde_json::Value>(&line) {
             Ok(value) => {
                 debug!(
